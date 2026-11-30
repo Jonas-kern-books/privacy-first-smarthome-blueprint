@@ -1,0 +1,7 @@
+# /etc/systemd/system/voice-watchdog.service
+[Unit]
+Description=Voice Satellite USB and LAN Watchdog
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/voice-satellite-watchdog.sh

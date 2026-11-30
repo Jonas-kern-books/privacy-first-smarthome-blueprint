@@ -1,0 +1,204 @@
+# ==============================================================================
+# Anonymized Production Frigate Config — VAAPI, Dual-Stream, Zones & Filters
+# Baseline for Chapters 4, 5, and 6
+# ==============================================================================
+
+mqtt:
+  enabled: true
+  host: 10.20.10.42
+  port: 1883
+  user: "{FRIGATE_MQTT_USER}"
+  password: "{FRIGATE_MQTT_PASS}"
+
+detectors:
+  ov:
+    type: openvino
+    device: GPU # Intel iGPU on N100 / Core i3 / i5
+
+model:
+  model_type: yolonas
+  width: 320
+  height: 320
+  input_pixel_format: bgr
+  path: /openvino-model/yolonas_s.onnx
+  labelmap_path: /openvino-model/coco_80cl.txt
+
+ffmpeg:
+  hwaccel_args: preset-vaapi
+
+go2rtc:
+  streams:
+    driveway_main:
+      - "rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASS}@10.20.30.11:554/h264Preview_01_main"
+    driveway_sub:
+      - "rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASS}@10.20.30.11:554/h264Preview_01_sub"
+    frontdoor_main:
+      - "rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASS}@10.20.30.12:554/h264Preview_01_main"
+    frontdoor_sub:
+      - "rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASS}@10.20.30.12:554/h264Preview_01_sub"
+
+motion:
+  threshold: 35
+  contour_area: 25
+  improve_contrast: true
+
+objects:
+  track:
+    - person
+    - car
+    - dog
+    - package
+  filters:
+    person:
+      min_score: 0.55
+      threshold: 0.74
+      min_ratio: 0.25
+      max_ratio: 1.80
+    car:
+      min_score: 0.55
+      threshold: 0.72
+      min_ratio: 0.70
+
+record:
+  enabled: true
+  retain:
+    days: 7
+    mode: motion
+  alerts:
+    retain:
+      days: 30
+  detections:
+    retain:
+      days: 14
+
+cameras:
+  driveway_cam:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/driveway_main
+          input_args: preset-rtsp-restream
+          roles:
+            - record
+        - path: rtsp://127.0.0.1:8554/driveway_sub
+          input_args: preset-rtsp-restream
+          roles:
+            - detect
+    detect:
+      enabled: true
+      width: 1280
+      height: 720
+      fps: 5
+    motion:
+      mask:
+        - 0.000,0.000,0.290,0.000,0.290,0.065,0.000,0.065
+        - 0.680,0.000,1.000,0.000,1.000,0.210,0.740,0.180
+    objects:
+      filters:
+        person:
+          min_area: 2400
+          max_area: 550000
+        car:
+          min_area: 8000
+          mask:
+            - 0.000,0.000,1.000,0.000,1.000,0.285,0.000,0.240
+    zones:
+      driveway:
+        coordinates: 0.140,0.310,0.890,0.340,0.960,0.990,0.040,0.990
+        inertia: 3
+        objects:
+          - person
+          - car
+      front_walkway:
+        coordinates: 0.000,0.520,0.210,0.480,0.240,0.990,0.000,0.990
+        inertia: 3
+        objects:
+          - person
+          - dog
+    review:
+      alerts:
+        labels:
+          - person
+        required_zones:
+          - driveway
+          - front_walkway
+      detections:
+        labels:
+          - person
+          - car
+          - dog
+        required_zones:
+          - driveway
+          - front_walkway
+    snapshots:
+      enabled: true
+      bounding_box: true
+      crop: false
+      retain:
+        default: 10
+      required_zones:
+        - driveway
+        - front_walkway
+
+  frontdoor_cam:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/frontdoor_main
+          input_args: preset-rtsp-restream
+          roles:
+            - record
+        - path: rtsp://127.0.0.1:8554/frontdoor_sub
+          input_args: preset-rtsp-restream
+          roles:
+            - detect
+    detect:
+      enabled: true
+      width: 640
+      height: 360
+      fps: 5
+    motion:
+      threshold: 38
+      contour_area: 18
+      mask:
+        - 0.000,0.000,0.340,0.000,0.340,0.080,0.000,0.080
+        - 0.780,0.000,0.950,0.000,0.950,0.190,0.780,0.190
+    objects:
+      filters:
+        person:
+          min_area: 900
+          max_area: 140000
+          threshold: 0.74
+        package:
+          min_area: 250
+          threshold: 0.68
+    zones:
+      porch:
+        coordinates: 0.180,0.460,0.820,0.460,0.940,0.990,0.060,0.990
+        inertia: 2
+        objects:
+          - person
+          - package
+      curb_approach:
+        coordinates: 0.100,0.290,0.900,0.290,0.840,0.455,0.160,0.455
+        inertia: 4
+        loitering_time: 10
+        objects:
+          - person
+          - dog
+    review:
+      alerts:
+        labels:
+          - person
+          - package
+        required_zones:
+          - porch
+      detections:
+        required_zones:
+          - porch
+          - curb_approach
+    snapshots:
+      enabled: true
+      retain:
+        default: 14
+      required_zones:
+        - porch
+        - curb_approach

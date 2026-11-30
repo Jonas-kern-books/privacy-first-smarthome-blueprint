@@ -1,0 +1,73 @@
+# ==============================================================================
+# Anonymized Production Frigate Config — Native Local LPR & Known Plates
+# Baseline for Chapter 7 (merge lpr: and camera block into main config.yaml)
+# ==============================================================================
+
+lpr:
+  enabled: true
+  min_area: 2500              # Reject tiny illegible plate crops on 1080p detect
+  min_plate_length: 5
+  recognition_threshold: 0.85 # Require high OCR character confidence
+  enhancement: 2              # Mild contrast sharpening (0-10)
+  match_distance: 1           # Tolerate 1 OCR typo (0/O or 8/B) for known plates
+  format: "^[A-Z0-9]{5,8}$"   # Strip bumper stickers & dealer frames
+  known_plates:
+    Family_EV:
+      - "KDP7421"
+      - "KDP742E"
+    Family_Sedan:
+      - "FAM2025"
+
+cameras:
+  driveway_lpr_cam:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/driveway_lpr_main
+          input_args: preset-rtsp-restream
+          roles:
+            - record
+        - path: rtsp://127.0.0.1:8554/driveway_lpr_sub
+          input_args: preset-rtsp-restream
+          roles:
+            - detect
+    detect:
+      enabled: true
+      width: 1920             # 1080p detect keeps plate glyphs >= 120 px wide
+      height: 1080
+      fps: 10                 # 10 fps captures multiple frames at driveway pinch point
+    motion:
+      threshold: 35
+      contour_area: 35
+      mask:
+        - 0.000,0.000,0.280,0.000,0.280,0.060,0.000,0.060
+    objects:
+      track:
+        - car
+        - motorcycle
+        - license_plate
+      filters:
+        car:
+          min_area: 18000     # Scaled for 1920x1080 pixel grid
+          threshold: 0.74
+          mask:
+            - 0.000,0.000,1.000,0.000,1.000,0.240,0.000,0.220
+        license_plate:
+          min_score: 0.55
+          threshold: 0.72
+    lpr:
+      enabled: true
+      min_area: 2500
+    zones:
+      driveway:
+        coordinates: 0.120,0.280,0.900,0.310,0.960,0.990,0.060,0.990
+        inertia: 3
+        objects:
+          - car
+          - motorcycle
+    review:
+      alerts:
+        required_zones:
+          - driveway
+      detections:
+        required_zones:
+          - driveway

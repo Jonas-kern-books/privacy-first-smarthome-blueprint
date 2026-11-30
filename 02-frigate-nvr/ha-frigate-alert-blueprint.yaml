@@ -1,0 +1,136 @@
+# ==============================================================================
+# Home Assistant Automations — Driveway LPR Lighting & Night Vehicle Guard
+# Companion snippet for Chapter 7 (never unlocks garage/locks on LPR alone!)
+# ==============================================================================
+
+automation:
+  - alias: "Security - Driveway Approach & Known Plate Lighting"
+    description: >
+      Turns on driveway floodlights after sunset when a vehicle enters the
+      driveway zone, tags known plates cleanly, and turns lights off after 5 min.
+    mode: restart
+    trigger:
+      - platform: mqtt
+        topic: frigate/events
+        id: frigate_vehicle
+    condition:
+      - condition: template
+        value_template: >
+          {{ trigger.payload_json['after']['camera'] == 'driveway_lpr_cam'
+             and trigger.payload_json['after']['label'] in ['car', 'motorcycle']
+             and 'driveway' in trigger.payload_json['after']['entered_zones']
+             and trigger.payload_json['type'] in ['new', 'update'] }}
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    action:
+      - variables:
+          plate_sub_label: >
+            {% set sl = trigger.payload_json['after']['sub_label'] %}
+            {{ sl[0] if sl is iterable and sl | length > 0 else 'unknown' }}
+          raw_plate: "{{ trigger.payload_json['after']['recognized_license_plate'] | default('') }}"
+      - action: light.turn_on
+        target:
+          entity_id: light.driveway_floodlights
+        data:
+          brightness_pct: "{{ 80 if plate_sub_label != 'unknown' else 100 }}"
+      - if:
+          - condition: template
+            value_template: "{{ plate_sub_label in ['Family_EV', 'Family_Sedan'] }}"
+        then:
+          - action: logbook.log
+            data:
+              name: "Driveway LPR"
+              message: "Welcome lighting triggered for {{ plate_sub_label }} ({{ raw_plate }})."
+              entity_id: light.driveway_floodlights
+      - delay:
+          minutes: 5
+      - action: light.turn_off
+        target:
+          entity_id: light.driveway_floodlights
+
+  - alias: "Security - Night Unknown Vehicle & Open Garage Guard"
+    description: >
+      Alerts during quiet hours if an unknown vehicle enters the driveway (after a
+      brief 2s LPR settlement delay) OR if the garage door stays open >10m after sunset.
+    mode: parallel
+    max: 4
+    trigger:
+      - platform: mqtt
+        topic: frigate/events
+        id: night_vehicle
+      - platform: state
+        entity_id: cover.garage_door
+        to: "open"
+        for:
+          minutes: 10
+        id: garage_left_open
+      - platform: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "CLOSE_GARAGE_CONFIRMED"
+        id: close_garage_action
+    action:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: close_garage_action
+            sequence:
+              - action: cover.close_cover
+                target:
+                  entity_id: cover.garage_door
+
+          - conditions:
+              - condition: trigger
+                id: garage_left_open
+              - condition: state
+                entity_id: sun.sun
+                state: below_horizon
+            sequence:
+              - action: notify.mobile_app_phone_1
+                data:
+                  title: "Garage Door Left Open"
+                  message: "The garage has been open for 10 minutes after dark."
+                  data:
+                    tag: "garage-safety-guard"
+                    importance: high
+                    push:
+                      interruption-level: time-sensitive
+                    actions:
+                      - action: "CLOSE_GARAGE_CONFIRMED"
+                        title: "Close Garage Door"
+
+          - conditions:
+              - condition: trigger
+                id: night_vehicle
+              - condition: template
+                value_template: >
+                  {{ trigger.payload_json['after']['camera'] == 'driveway_lpr_cam'
+                     and trigger.payload_json['after']['label'] in ['car', 'motorcycle']
+                     and 'driveway' in trigger.payload_json['after']['entered_zones']
+                     and trigger.payload_json['type'] == 'new' }}
+              - condition: time
+                after: "22:30:00"
+                before: "06:00:00"
+            sequence:
+              - variables:
+                  event_id: "{{ trigger.payload_json['after']['id'] }}"
+              - delay:
+                  seconds: 2
+              - condition: template
+                value_template: >
+                  {{ state_attr('sensor.driveway_lpr_cam_last_plate', 'sub_label')
+                     not in ['Family_EV', 'Family_Sedan'] }}
+              - action: notify.mobile_app_phone_1
+                data:
+                  title: "Unknown Night Vehicle in Driveway"
+                  message: "Unrecognized vehicle detected on driveway_lpr_cam."
+                  data:
+                    tag: "frigate-{{ event_id }}"
+                    image: "/api/frigate/notifications/{{ event_id }}/snapshot.jpg?bbox=1"
+                    importance: high
+                    push:
+                      interruption-level: time-sensitive
+                    actions:
+                      - action: "OPEN_CAMERAS"
+                        title: "Inspect Live Feed"

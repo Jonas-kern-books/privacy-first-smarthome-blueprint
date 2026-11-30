@@ -1,0 +1,63 @@
+# ==============================================================================
+# Multi-Sensor Garage & Front Door Integrity Templates (Chapter 11)
+# States: Closed / Open / Moving / Partially Open / Sensor Fault
+# Note: Standard Zigbee contact sensors report state 'off' when magnet is closed.
+# ==============================================================================
+
+template:
+  - sensor:
+      - name: "Garage Door Verified State"
+        unique_id: garage_door_verified_state
+        state: >
+          {% set bottom_open = is_state('binary_sensor.garage_closed_contact', 'on') %}
+          {% set top_open = is_state('binary_sensor.garage_open_contact', 'on') %}
+          {% if not bottom_open and top_open %}
+            Closed
+          {% elif bottom_open and not top_open %}
+            Open
+          {% elif bottom_open and top_open %}
+            Moving / Partially Open
+          {% else %}
+            Sensor Fault
+          {% endif %}
+        icon: >
+          {% set st = this.state | default('unknown') %}
+          {% if st == 'Closed' %}
+            mdi:garage
+          {% elif st == 'Open' %}
+            mdi:garage-open
+          {% elif st == 'Moving / Partially Open' %}
+            mdi:garage-alert
+          {% else %}
+            mdi:alert-circle
+          {% endif %}
+        attributes:
+          is_obstructed_risk: >
+            {{ is_state('binary_sensor.garage_closed_contact', 'on')
+               and is_state('binary_sensor.garage_open_contact', 'on') }}
+
+      - name: "Front Door Verified State"
+        unique_id: front_door_verified_state
+        state: >
+          {% set door_open = is_state('binary_sensor.front_door_contact', 'on') %}
+          {% set bolt_locked = is_state('lock.front_door', 'locked') %}
+          {% if not door_open and bolt_locked %}
+            Secured
+          {% elif not door_open and not bolt_locked %}
+            Unlocked
+          {% elif door_open and not bolt_locked %}
+            Door Open
+          {% else %}
+            Bolt Jammed
+          {% endif %}
+        icon: >
+          {% set st = this.state | default('unknown') %}
+          {% if st == 'Secured' %}
+            mdi:door-closed-lock
+          {% elif st == 'Unlocked' %}
+            mdi:door-closed
+          {% elif st == 'Door Open' %}
+            mdi:door-open
+          {% else %}
+            mdi:lock-alert
+          {% endif %}

@@ -1,0 +1,109 @@
+# ==============================================================================
+# Safe Hardware Smart-Plug Automations (Chapter 11)
+# Part A: OLED-Safe Media Console Standby Guard (protects pixel refresh)
+# Part B: Washer Hysteresis Completion (anti-crease safe) + Zigbee Door Reset
+#
+# Prerequisite Helper (Settings -> Helpers -> Dropdown):
+#   input_select.washer_cycle with options: [Idle, Running, Done]
+# ==============================================================================
+
+automation:
+  - alias: "Hardware Guard - OLED Safe Media Standby Shutoff"
+    description: >
+      Cuts media console relay ONLY after the OLED TV is off AND power draw
+      stays under 5W for 20 continuous minutes (post pixel refresh).
+    mode: single
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.media_console_power
+        below: 5
+        for:
+          minutes: 20
+    condition:
+      - condition: state
+        entity_id: media_player.living_room_oled
+        state: "off"
+        for:
+          minutes: 20
+      - condition: state
+        entity_id: switch.media_console_plug
+        state: "on"
+    action:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.media_console_plug
+
+  - alias: "Appliance - Washer Cycle Hysteresis & Door Reset"
+    description: >
+      Latches Running (>100W for 2m), notifies once on Done (<5W for 10m),
+      ignores post-cycle anti-crease tumbles, and resets via Zigbee door contact.
+    mode: queued
+    max: 5
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.washer_power
+        above: 100
+        for:
+          minutes: 2
+        id: cycle_started
+      - platform: numeric_state
+        entity_id: sensor.washer_power
+        below: 5
+        for:
+          minutes: 10
+        id: cycle_finished
+      - platform: state
+        entity_id: binary_sensor.washer_door
+        to: "on"
+        id: door_opened
+    action:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: cycle_started
+              - condition: state
+                entity_id: input_select.washer_cycle
+                state: "Idle"
+            sequence:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.washer_cycle
+                data:
+                  option: "Running"
+
+          - conditions:
+              - condition: trigger
+                id: cycle_finished
+              - condition: state
+                entity_id: input_select.washer_cycle
+                state: "Running"
+            sequence:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.washer_cycle
+                data:
+                  option: "Done"
+              - if:
+                  - condition: time
+                    after: "07:00:00"
+                    before: "22:00:00"
+                then:
+                  - action: notify.mobile_app_phone_1
+                    data:
+                      title: "Laundry Ready"
+                      message: "The washing machine cycle has finished. Open door to clear."
+                      data:
+                        tag: "washer-done-alert"
+
+          - conditions:
+              - condition: trigger
+                id: door_opened
+              - condition: state
+                entity_id: input_select.washer_cycle
+                state: "Done"
+            sequence:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.washer_cycle
+                data:
+                  option: "Idle"

@@ -1,0 +1,10 @@
+# /etc/systemd/system/voice-watchdog.timer
+[Unit]
+Description=Run Voice Satellite Watchdog Every 2 Minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target

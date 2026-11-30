@@ -1,0 +1,53 @@
+# ==============================================================================
+# Wyoming Offline Voice Stack (Chapter 8)
+# Host IP on Trusted LAN: 10.20.10.42
+# Launch: docker compose -f docker-compose.wyoming.yml up -d
+# ==============================================================================
+
+services:
+  wyoming-whisper:
+    image: rhasspy/wyoming-whisper:2.4.0
+    container_name: wyoming-whisper
+    restart: unless-stopped
+    ports:
+      - "10300:10300"
+    volumes:
+      - ./whisper-data:/data
+    environment:
+      - OMP_NUM_THREADS=4         # Prevents CPU starvation alongside Frigate NVR
+    command:
+      - --model
+      - small-int8                # Use base-int8 on Pi 5 (EN); small-int8 recommended for DE
+      - --beam-size
+      - "1"                       # Greedy decoding cuts CPU inference ~50-65%
+      - --compute-type
+      - int8
+      - --language
+      - en                        # Swap to 'de' for German-primary setups (avoid 'auto')
+
+  wyoming-piper:
+    image: rhasspy/wyoming-piper:1.5.0
+    container_name: wyoming-piper
+    restart: unless-stopped
+    ports:
+      - "10200:10200"
+    volumes:
+      - ./piper-data:/data
+    command:
+      - --voice
+      - en_US-lessac-medium       # Swap to de_DE-thorsten-medium for German output
+
+  # Optional: Server-side wake word ONLY needed for dumb USB mics (prefer on-device microWakeWord)
+  wyoming-openwakeword:
+    image: rhasspy/wyoming-openwakeword:1.10.0
+    container_name: wyoming-openwakeword
+    restart: unless-stopped
+    ports:
+      - "10400:10400"
+    volumes:
+      - ./openwakeword-data:/data
+    command:
+      - --preload-model
+      - ok_nabu
+      - --preload-model
+      - hey_jarvis

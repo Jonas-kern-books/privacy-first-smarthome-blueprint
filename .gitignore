@@ -1,0 +1,26 @@
+# Environment secrets & Home Assistant credentials
+.env
+*.env
+secrets.yaml
+known_plates.local.yaml
+
+# SQLite databases & backups
+*.db
+*.db-shm
+*.db-wal
+*.bak*
+*.tar
+
+# Bulk media & cached local AI weights
+recordings/
+clips/
+whisper-data/
+piper-data/
+openwakeword-data/
+ollama-models/
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+__pycache__/

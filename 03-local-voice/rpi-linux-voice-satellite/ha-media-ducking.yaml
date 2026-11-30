@@ -1,0 +1,40 @@
+# ==============================================================================
+# Home Assistant Media Ducking During Assist Listening (Chapter 9)
+# Ducks speaker volume to 0.15 cleanly and always restores on idle or 20s timeout.
+# ==============================================================================
+
+automation:
+  - alias: "Voice - Living Room Media Ducking During Assist"
+    description: >
+      Temporarily ducks living room media volume when the voice satellite starts
+      listening, then restores the previous volume cleanly on idle or timeout.
+    mode: restart
+    trigger:
+      - platform: state
+        entity_id: assist_satellite.living_room_voice
+        to: "listening"
+    condition:
+      - condition: state
+        entity_id: media_player.living_room_speaker
+        state: "playing"
+    action:
+      - variables:
+          previous_volume: >
+            {{ state_attr('media_player.living_room_speaker', 'volume_level') | float(0.4) }}
+      - action: media_player.volume_set
+        target:
+          entity_id: media_player.living_room_speaker
+        data:
+          volume_level: "{{ [previous_volume, 0.15] | min }}"
+      - wait_for_trigger:
+          - platform: state
+            entity_id: assist_satellite.living_room_voice
+            to: "idle"
+        timeout:
+          seconds: 20
+        continue_on_timeout: true
+      - action: media_player.volume_set
+        target:
+          entity_id: media_player.living_room_speaker
+        data:
+          volume_level: "{{ previous_volume }}"

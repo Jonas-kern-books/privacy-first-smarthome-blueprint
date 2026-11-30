@@ -1,0 +1,24 @@
+# /etc/systemd/system/linux-voice-assistant.service
+[Unit]
+Description=Home Assistant Linux Voice Assistant Satellite
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=voice
+Group=audio
+WorkingDirectory=/opt/linux-voice-assistant
+ExecStart=/opt/linux-voice-assistant/.venv/bin/python3 -m linux_voice_assistant \
+  --name "Living Room Voice" \
+  --wake-model ok_nabu \
+  --audio-input-device "plughw:CARD=S330,DEV=0" \
+  --audio-output-device "plughw:CARD=S330,DEV=0" \
+  --port 6053
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,66 @@
+# ==============================================================================
+# Vital Five Health Watchdog — Unavailable Entities, Disk > 85% & Stale Backups
+# Companion YAML for Chapter 12
+# ==============================================================================
+
+template:
+  - sensor:
+      - name: "System Unavailable Entities Count"
+        unique_id: system_unavailable_entities_count
+        state: >
+          {{ states
+             | selectattr('state', 'in', ['unavailable', 'unknown'])
+             | rejectattr('entity_id', 'search', '^update\.|^button\.|^tts\.|^event\.')
+             | list | count }}
+        attributes:
+          entities: >
+            {{ states
+               | selectattr('state', 'in', ['unavailable', 'unknown'])
+               | rejectattr('entity_id', 'search', '^update\.|^button\.|^tts\.|^event\.')
+               | map(attribute='entity_id') | list | sort }}
+
+automation:
+  - alias: "System Guard - Disk Usage & Backup Staleness Alert"
+    description: >
+      Fires Tier 1 alert if host NVMe usage exceeds 85% or if no backup has
+      succeeded in the past 36 hours.
+    mode: single
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.system_monitor_disk_use_percent
+        above: 85
+        for:
+          minutes: 10
+        id: disk_high
+      - platform: time_pattern
+        hours: "/6"
+        id: backup_check
+    action:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: disk_high
+            sequence:
+              - action: notify.mobile_app_phone_1
+                data:
+                  title: "Critical: Smart Home Disk > 85%"
+                  message: "Free NVMe space immediately to prevent database corruption."
+                  data:
+                    tag: "system-disk-warning"
+                    importance: high
+
+          - conditions:
+              - condition: trigger
+                id: backup_check
+              - condition: template
+                value_template: >
+                  {% set last_bkp = states('sensor.backup_last_successful_automatic_backup') %}
+                  {{ last_bkp in ['unknown', 'unavailable']
+                     or (now() - as_datetime(last_bkp)) > timedelta(hours=36) }}
+            sequence:
+              - action: notify.mobile_app_phone_1
+                data:
+                  title: "Warning: Home Assistant Backup Stale"
+                  message: "No successful encrypted backup recorded in the last 36 hours."
+                  data:
+                    tag: "system-backup-stale"
